@@ -1,0 +1,6 @@
+*.xcodeproj/
+Mac/Info.plist
+Watch/Info.plist
+.build/
+.swiftpm/
+DerivedData/
