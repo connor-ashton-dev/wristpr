@@ -2,16 +2,16 @@
 
 Use your Apple Watch as a microphone for your Mac: for Dictation, or any dictation app.
 
-The Watch records your voice, compresses it, encrypts it, and streams it to the Mac over Bluetooth LE. A menu bar app on the Mac plays it into a virtual microphone called **Wristpr**, so any app that can pick a microphone hears your Watch.
+The Watch records your voice, compresses it, encrypts it, and streams it to the Mac over Bluetooth LE. An app on the Mac plays it into a virtual microphone called **Wristpr**, so any app that can pick a microphone hears your Watch.
 
 You need a paid Apple Developer account to install the Watch app on your own Watch.
 
 ## Setup
 
-1. On the Mac, install XcodeGen and the Wristpr virtual mic (asks for your password):
+1. On the Mac, get the BlackHole submodule and install XcodeGen:
    ```bash
+   git submodule update --init
    brew install xcodegen
-   ./Driver/install.sh
    ```
 2. Set your signing team and a bundle ID prefix you own:
    ```bash
@@ -22,10 +22,10 @@ You need a paid Apple Developer account to install the Watch app on your own Wat
    ```bash
    xcodegen generate && open WristMic.xcodeproj
    ```
-4. Run **WristMicMac** on the Mac. A mic icon appears in the menu bar. Allow Bluetooth when asked.
+4. Run **WristMicMac** on the Mac and allow Bluetooth. On its **Microphone** page, click **Install** to add the Wristpr mic (asks for your password once). `./Driver/install.sh` does the same from the terminal.
 5. Run **WristMicWatch** on your Watch. Allow the microphone and Bluetooth when asked.
-6. Pair them once: choose **Pair Watch…** in the Mac's menu bar item, then tap the mic on the Watch. Both show a 6-digit code; pair only if they match.
-7. In **System Settings → Keyboard → Dictation**, set the microphone source to **Wristpr**. For another dictation app, choose **Wristpr** as its microphone. If you already use BlackHole and skip the driver, the app plays into BlackHole 2ch instead. Its menu bar item always names the mic to pick.
+6. Pair them once: click **Pair Watch** on the Mac app's **Watch** page, then tap the mic on the Watch. Both show a 6-digit code; pair only if they match.
+7. In **System Settings → Keyboard → Dictation**, set the microphone source to **Wristpr**. For another dictation app, choose **Wristpr** as its microphone. If you already use BlackHole and skip the driver, the app plays into BlackHole 2ch instead. The app's Overview page always names the mic to pick.
 
 ## Use
 
@@ -35,7 +35,7 @@ Tap the mic on the Watch, start Dictation on the Mac, and talk. Tap stop when yo
 
 - `Packages/WristMicCore`: the audio compression (IMA ADPCM), framing and silence detection the Watch and Mac share. Run `swift test` there.
 - `Watch/`: the watch-only app.
-- `Mac/`: the menu bar receiver.
+- `Mac/`: the Mac app: Bluetooth receiver, virtual mic output, and the window (`Mac/UI`).
 - `Driver/`: builds the Wristpr virtual mic from [BlackHole](https://github.com/ExistentialAudio/BlackHole), included as a git submodule.
 
 ## Contributing
