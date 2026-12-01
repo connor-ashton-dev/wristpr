@@ -42,6 +42,8 @@ final class WatchMic: NSObject, ObservableObject, CBCentralManagerDelegate, CBPe
     private var central: CBCentralManager?
     private var peripheral: CBPeripheral?
     private var channel: CBL2CAPChannel?
+    /// Restarts a connect that hangs; CoreBluetooth never times one out.
+    private var connectTimeout: DispatchWorkItem?
     private let engine = AVAudioEngine()
     private var encoder = IMAADPCMEncoder()
     private var gate = SilenceGate()
@@ -79,10 +81,7 @@ final class WatchMic: NSObject, ObservableObject, CBCentralManagerDelegate, CBPe
         engine.stop()
         try? AVAudioSession.sharedInstance().setActive(false)
         flush()
-        closeChannel()
-        central?.stopScan()
-        if let peripheral { central?.cancelPeripheralConnection(peripheral) }
-        peripheral = nil
+        disconnect()
         status = "Tap to talk"
     }
 
@@ -128,9 +127,9 @@ final class WatchMic: NSObject, ObservableObject, CBCentralManagerDelegate, CBPe
             unsent.removeFirst(blockSamples)
             // Encode every block so the coder state stays continuous, even when the gate skips sending it.
             let frame = Frame.wrap(encoder.encodeBlock(block))
-            for frame in gate.frames(for: block, encoded: frame) {
+            for toSend in gate.frames(for: block, encoded: frame) {
                 // Drop whole new frames rather than old bytes, because the front frame may be half sent.
-                if pending.count + frame.count <= maxPendingBytes { pending += frame }
+                if pending.count + toSend.count <= maxPendingBytes { pending += toSend }
             }
         }
         flush()
@@ -159,23 +158,22 @@ final class WatchMic: NSObject, ObservableObject, CBCentralManagerDelegate, CBPe
         peripheral.delegate = self
         central.connect(peripheral)
         status = "Connecting…"
-        // CoreBluetooth never times out a connect, so start over if the channel isn't up in 10 s.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
-            guard let self, self.peripheral === peripheral, self.channel == nil else { return }
-            self.reconnect()
-        }
+        let timeout = DispatchWorkItem { [weak self] in self?.reconnect() }
+        connectTimeout = timeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: timeout)
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         peripheral.discoverServices([serviceUUID])
     }
 
+    // These also arrive for a connection we already cancelled; acting on those would tear down the new one.
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
-        reconnect()
+        if peripheral === self.peripheral { reconnect() }
     }
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
-        reconnect()
+        if peripheral === self.peripheral { reconnect() }
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
@@ -196,6 +194,7 @@ final class WatchMic: NSObject, ObservableObject, CBCentralManagerDelegate, CBPe
 
     func peripheral(_ peripheral: CBPeripheral, didOpen channel: CBL2CAPChannel?, error: Error?) {
         guard isOn, let channel else { return reconnect() }
+        connectTimeout?.cancel()
         self.channel = channel
         channel.outputStream.delegate = self
         channel.outputStream.schedule(in: .main, forMode: .default)
@@ -217,13 +216,23 @@ final class WatchMic: NSObject, ObservableObject, CBCentralManagerDelegate, CBPe
     /// Starts over after any failure while still recording. The backlog is dropped because the old
     /// channel may have received half of its first frame.
     private func reconnect() {
-        closeChannel()
+        disconnect()
         guard isOn, let central else { return }
-        if let peripheral { central.cancelPeripheralConnection(peripheral) }
-        peripheral = nil
         pending = []
         status = "Reconnecting…"
         central.scanForPeripherals(withServices: [serviceUUID])
+    }
+
+    /// Stops scanning and drops the current connection. Clearing the delegate stops its late callbacks from reaching us.
+    private func disconnect() {
+        central?.stopScan()
+        connectTimeout?.cancel()
+        closeChannel()
+        if let peripheral {
+            peripheral.delegate = nil
+            central?.cancelPeripheralConnection(peripheral)
+        }
+        peripheral = nil
     }
 
     private func closeChannel() {

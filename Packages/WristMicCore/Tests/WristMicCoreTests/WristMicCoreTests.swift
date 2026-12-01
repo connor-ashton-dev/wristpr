@@ -4,7 +4,7 @@ import XCTest
 
 final class WristMicCoreTests: XCTestCase {
     func testSilenceGateSkipsPausesButKeepsWordEdges() {
-        var gate = SilenceGate(threshold: 60, hangover: 2)
+        var gate = SilenceGate(threshold: 60, hangover: 2, leadIn: 2)
         let quiet = [Int16](repeating: 10, count: 320)
         let loud = [Int16](repeating: 1_000, count: 320)
 
@@ -15,9 +15,18 @@ final class WristMicCoreTests: XCTestCase {
         // Past the hangover, quiet frames are held back.
         XCTAssertEqual(gate.frames(for: quiet, encoded: [4]), [])
         XCTAssertEqual(gate.frames(for: quiet, encoded: [5]), [])
-        // When speech starts again, the frame just before it goes out first.
-        XCTAssertEqual(gate.frames(for: loud, encoded: [6]), [[5], [6]])
-        XCTAssertEqual(gate.frames(for: loud, encoded: [7]), [[7]])
+        XCTAssertEqual(gate.frames(for: quiet, encoded: [6]), [])
+        // When speech starts again, the last two quiet frames go out first, oldest first.
+        XCTAssertEqual(gate.frames(for: loud, encoded: [7]), [[5], [6], [7]])
+        XCTAssertEqual(gate.frames(for: loud, encoded: [8]), [[8]])
+    }
+
+    func testBoostIsLinearForSpeechAndNeverClips() {
+        XCTAssertEqual(boostedSample(4096), 0.5, accuracy: 0.0001)
+        XCTAssertEqual(boostedSample(-4096), -0.5, accuracy: 0.0001)
+        XCTAssertLessThanOrEqual(boostedSample(.max), 1)
+        XCTAssertGreaterThanOrEqual(boostedSample(.min), -1)
+        XCTAssertGreaterThan(boostedSample(.max), boostedSample(8_000))
     }
 
     func testEncodesFirstSamplesLikeTheIMAReference() {

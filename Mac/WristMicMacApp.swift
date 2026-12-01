@@ -18,7 +18,7 @@ struct WristMicMacApp: App {
 }
 
 /// Advertises itself over Bluetooth LE, accepts the Watch's L2CAP channel, and plays the
-/// decoded audio into BlackHole, which then shows up as a microphone for Dictation.
+/// decoded audio into the virtual mic, which dictation apps then hear as a microphone.
 final class Receiver: NSObject, ObservableObject, CBPeripheralManagerDelegate, StreamDelegate {
     @Published var status = "Starting…"
     @Published var isStreaming = false
@@ -30,6 +30,10 @@ final class Receiver: NSObject, ObservableObject, CBPeripheralManagerDelegate, S
 
     override init() {
         super.init()
+        speaker.onMicChange = { [weak self] in
+            guard let self, !self.isStreaming else { return }
+            self.updateIdleStatus()
+        }
         manager = CBPeripheralManager(delegate: self, queue: nil)
     }
 
@@ -78,6 +82,7 @@ final class Receiver: NSObject, ObservableObject, CBPeripheralManagerDelegate, S
         closeChannel()
         self.channel = channel
         reader = FrameReader()
+        speaker.streamDidStart()
         channel.inputStream.delegate = self
         channel.inputStream.schedule(in: .main, forMode: .default)
         channel.inputStream.open()
@@ -115,70 +120,101 @@ final class Receiver: NSObject, ObservableObject, CBPeripheralManagerDelegate, S
     }
 
     private func updateIdleStatus() {
-        status = speaker.deviceName.map { "Waiting for Watch → \($0)" }
+        status = speaker.micName.map { "Waiting for Watch. Pick “\($0)” as your mic." }
             ?? "No virtual mic. Run Driver/install.sh"
     }
 }
 
-/// Plays audio into the BlackHole output, so it comes back out of BlackHole's input as a mic.
+/// Plays audio into the virtual mic's output, so it comes back out of the mic's input.
 /// It never falls back to the speakers, which would echo your voice around the room.
 final class VirtualMicSpeaker {
-    let deviceName: String?
+    /// The mic to pick in a dictation app, or nil when no virtual mic is installed.
+    private(set) var micName: String?
+    /// Called on the main thread when the mic appears, disappears or changes.
+    var onMicChange: (() -> Void)?
+
     private let engine = AVAudioEngine()
     private let node = AVAudioPlayerNode()
     private let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: WristMicProtocol.sampleRate, channels: 1, interleaved: false)!
-
-    init() {
-        guard let (device, name) = Self.device(uid: "Wristpr_2_UID", name: "Wristpr") ?? Self.outputDevice(containing: "BlackHole"),
-              let unit = engine.outputNode.audioUnit
-        else {
-            deviceName = nil
-            return
-        }
-        var id = device
-        let result = AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &id, UInt32(MemoryLayout<AudioDeviceID>.size))
-        deviceName = result == noErr ? name : nil
-        guard deviceName != nil else { return }
-        engine.attach(node)
-        engine.connect(node, to: engine.mainMixerNode, format: format)
-        do {
-            try engine.start()
-            node.play()
-        } catch {
-            NSLog("Wrist Mic: audio engine failed to start: \(error)")
-        }
-    }
-
+    /// More queued audio than this is lag, not speech worth keeping.
+    private let maxBacklogSamples = Int(WristMicProtocol.sampleRate * 0.3)
     /// Samples scheduled but not yet played. Only touched on the main thread.
     private var queuedSamples = 0
     /// Bumped on each reset, so callbacks for dropped buffers don't change the new count.
     private var generation = 0
+    /// True from connecting until the queue first empties: the backlog until then is speech the Watch
+    /// saved while connecting, so it plays instead of being dropped as lag.
+    private var catchingUp = false
+
+    init() {
+        engine.attach(node)
+        // Core Audio restarting (for example when the driver is reinstalled) stops the engine.
+        NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
+            guard let self, !self.engine.isRunning else { return }
+            self.start()
+        }
+        start()
+    }
+
+    /// Call when the Watch connects.
+    func streamDidStart() {
+        catchingUp = true
+    }
 
     func play(_ samples: [Int16]) {
         guard engine.isRunning, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)) else { return }
-        // A backlog (from connecting, or a Bluetooth hiccup) would delay every later word, so drop it and jump to live.
-        if queuedSamples > Int(WristMicProtocol.sampleRate * 0.3) {
-            node.stop()
-            node.play()
-            queuedSamples = 0
-            generation += 1
+        // A backlog from a Bluetooth hiccup would delay every later word, so drop it and jump to live.
+        if queuedSamples > maxBacklogSamples, !catchingUp {
+            resetQueue()
         }
         buffer.frameLength = buffer.frameCapacity
         let channel = buffer.floatChannelData![0]
-        // The wrist mic sits far from your mouth, so boost it; tanh rounds off peaks instead of clipping.
-        for (i, sample) in samples.enumerated() { channel[i] = tanh(4 * Float(sample) / 32768) }
+        for (i, sample) in samples.enumerated() { channel[i] = boostedSample(sample) }
         queuedSamples += samples.count
         let scheduledIn = generation
         node.scheduleBuffer(buffer) { [weak self] in
             DispatchQueue.main.async {
                 guard let self, self.generation == scheduledIn else { return }
                 self.queuedSamples -= samples.count
+                if self.queuedSamples == 0 { self.catchingUp = false }
             }
         }
     }
 
-    /// Finds a device by UID. The Wristpr driver's output is hidden, so it isn't in the device list.
-    private static func device(uid: String, name: String) -> (AudioDeviceID, String)? {
+    /// Points the engine at the virtual mic and starts it. Safe to call again.
+    private func start() {
+        engine.stop()
+        resetQueue()
+        micName = nil
+        defer { onMicChange?() }
+        // shortcut: the BlackHole fallback keeps pre-driver setups working; drop it once everyone uses Driver/install.sh.
+        guard let (device, name) = Self.device(uid: Self.wristprOutputUID).map({ ($0, "Wristpr") }) ?? Self.outputDevice(containing: "BlackHole"),
+              let unit = engine.outputNode.audioUnit
+        else { return }
+        var id = device
+        guard AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &id, UInt32(MemoryLayout<AudioDeviceID>.size)) == noErr else { return }
+        engine.connect(node, to: engine.mainMixerNode, format: format)
+        do {
+            try engine.start()
+            node.play()
+            micName = name
+        } catch {
+            NSLog("Wrist Mic: audio engine failed to start: \(error)")
+        }
+    }
+
+    private func resetQueue() {
+        node.stop()
+        if engine.isRunning { node.play() }
+        queuedSamples = 0
+        generation += 1
+    }
+
+    /// The hidden "Wristpr Mirror" output that Driver/install.sh creates; whatever plays into it comes out of the "Wristpr" mic.
+    private static let wristprOutputUID = "Wristpr_2_UID"
+
+    /// Finds a device by UID. The Wristpr output is hidden, so it isn't in the device list.
+    private static func device(uid: String) -> AudioDeviceID? {
         var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyTranslateUIDToDevice, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
         var uid = uid as CFString
         var device = AudioDeviceID(kAudioObjectUnknown)
@@ -186,7 +222,7 @@ final class VirtualMicSpeaker {
         let status = withUnsafePointer(to: &uid) {
             AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, UInt32(MemoryLayout<CFString>.size), $0, &size, &device)
         }
-        return status == noErr && device != kAudioObjectUnknown ? (device, name) : nil
+        return status == noErr && device != kAudioObjectUnknown ? device : nil
     }
 
     private static func outputDevice(containing fragment: String) -> (AudioDeviceID, String)? {

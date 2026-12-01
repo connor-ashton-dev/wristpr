@@ -24,7 +24,7 @@ You need a paid Apple Developer account to install the Watch app on your own Wat
    ```
 4. Run **WristMicMac** on the Mac. A mic icon appears in the menu bar. Allow Bluetooth when asked.
 5. Run **WristMicWatch** on your Watch. Allow the microphone and Bluetooth when asked.
-6. In **System Settings → Keyboard → Dictation**, set the microphone source to **Wristpr**. For another dictation app, choose **Wristpr** as its microphone.
+6. In **System Settings → Keyboard → Dictation**, set the microphone source to **Wristpr**. For another dictation app, choose **Wristpr** as its microphone. If you already use BlackHole and skip the driver, the app plays into BlackHole 2ch instead. Its menu bar item always names the mic to pick.
 
 ## Use
 
