@@ -1,0 +1,21 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test the shared audio code
+        run: swift test
+        working-directory: Packages/WristMicCore
+      - name: Generate the Xcode project
+        run: brew install xcodegen && xcodegen generate
+      - name: Build the Mac app
+        run: xcodebuild -project WristMic.xcodeproj -scheme WristMicMac -destination 'generic/platform=macOS' CODE_SIGNING_ALLOWED=NO build
+      - name: Build the Watch app
+        run: xcodebuild -project WristMic.xcodeproj -scheme WristMicWatch -destination 'generic/platform=watchOS' CODE_SIGNING_ALLOWED=NO build

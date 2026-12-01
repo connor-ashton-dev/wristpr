@@ -1,15 +1,16 @@
 # Generate the Xcode project with: xcodegen generate
 name: WristMic
 options:
-  bundleIdPrefix: dev.wristmic
   deploymentTarget:
     macOS: "14.0"
     watchOS: "10.0"
+configFiles:
+  Debug: Config.xcconfig
+  Release: Config.xcconfig
 settings:
   base:
     SWIFT_VERSION: "5.0"
     CODE_SIGN_STYLE: Automatic
-    DEVELOPMENT_TEAM: 
 packages:
   WristMicCore:
     path: Packages/WristMicCore
@@ -28,7 +29,7 @@ targets:
         NSBluetoothAlwaysUsageDescription: Wrist Mic receives your voice from your Apple Watch over Bluetooth.
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.wristmic.mac
+        PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID_PREFIX).mac
   WristMicWatch:
     type: application
     platform: watchOS
@@ -47,4 +48,4 @@ targets:
         NSBluetoothAlwaysUsageDescription: Wrist Mic sends your voice to your Mac over Bluetooth.
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.wristmic.watch
+        PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID_PREFIX).watch

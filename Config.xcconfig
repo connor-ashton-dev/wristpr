@@ -1,0 +1,6 @@
+// Shared build settings. To build on your own devices, copy Local.example.xcconfig to
+// Local.xcconfig and fill it in. Local.xcconfig is ignored by git.
+BUNDLE_ID_PREFIX = dev.wristmic
+DEVELOPMENT_TEAM =
+
+#include? "Local.xcconfig"

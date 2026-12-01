@@ -4,3 +4,4 @@ Watch/Info.plist
 .build/
 .swiftpm/
 DerivedData/
+Local.xcconfig
