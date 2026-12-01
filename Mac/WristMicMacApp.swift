@@ -12,6 +12,12 @@ struct WristMicMacApp: App {
         MenuBarExtra("Wrist Mic", systemImage: receiver.isStreaming ? "mic.fill" : "mic") {
             Text(receiver.status)
             Divider()
+            if receiver.isPaired {
+                Button("Forget Watch", action: receiver.forgetWatch)
+            } else {
+                Button("Pair Watch…", action: receiver.startPairing)
+            }
+            Divider()
             Button("Quit Wrist Mic") { NSApplication.shared.terminate(nil) }
         }
     }
@@ -22,6 +28,15 @@ struct WristMicMacApp: App {
 final class Receiver: NSObject, ObservableObject, CBPeripheralManagerDelegate, StreamDelegate {
     @Published var status = "Starting…"
     @Published var isStreaming = false
+    @Published var isPaired = KeyStore.pairedKey != nil
+
+    private let identity = KeyStore.identity()
+    private var handshake: MacHandshake?
+    private var session: SecureSession?
+    /// Bytes waiting for the channel; only ever the handshake's keys message.
+    private var outgoing: [UInt8] = []
+    /// Set by "Pair Watch…": the next unknown Watch may pair, after the user compares codes.
+    private var isPairing = false
 
     private var manager: CBPeripheralManager!
     private var channel: CBL2CAPChannel?
@@ -82,26 +97,31 @@ final class Receiver: NSObject, ObservableObject, CBPeripheralManagerDelegate, S
         closeChannel()
         self.channel = channel
         reader = FrameReader()
-        speaker.streamDidStart()
-        channel.inputStream.delegate = self
-        channel.inputStream.schedule(in: .main, forMode: .default)
-        channel.inputStream.open()
-        isStreaming = true
-        status = "Watch is talking"
+        handshake = MacHandshake(identity: identity)
+        session = nil
+        outgoing = []
+        for stream in [channel.inputStream, channel.outputStream] as [Stream] {
+            stream.delegate = self
+            stream.schedule(in: .main, forMode: .default)
+            stream.open()
+        }
+        status = "Watch connecting…"
     }
 
     func stream(_ aStream: Stream, handle eventCode: Stream.Event) {
-        guard let input = aStream as? InputStream, input === channel?.inputStream else { return }
+        guard let channel, aStream === channel.inputStream || aStream === channel.outputStream else { return }
         switch eventCode {
         case .hasBytesAvailable:
             var bytes = [UInt8](repeating: 0, count: 4096)
-            while input.hasBytesAvailable {
-                let count = input.read(&bytes, maxLength: bytes.count)
+            while channel.inputStream.hasBytesAvailable, self.channel === channel {
+                let count = channel.inputStream.read(&bytes, maxLength: bytes.count)
                 guard count > 0 else { break }
-                for block in reader.append(Array(bytes[..<count])) {
-                    if let samples = IMAADPCM.decodeBlock(block) { speaker.play(samples) }
+                for message in reader.append(Array(bytes[..<count])) where self.channel === channel {
+                    handle(message)
                 }
             }
+        case .hasSpaceAvailable:
+            writeOutgoing()
         case .endEncountered, .errorOccurred:
             closeChannel()
             updateIdleStatus()
@@ -110,18 +130,87 @@ final class Receiver: NSObject, ObservableObject, CBPeripheralManagerDelegate, S
         }
     }
 
+    // MARK: Encryption
+
+    private func handle(_ message: [UInt8]) {
+        if session != nil {
+            // A frame that fails to open was tampered with, replayed or reordered: drop the Watch.
+            guard let block = session?.open(message) else { return reject("Rejected a bad audio frame.") }
+            if isStreaming, let samples = IMAADPCM.decodeBlock(block) { speaker.play(samples) }
+        } else if let keys = handshake?.keysMessage(answering: message) {
+            outgoing = Frame.wrap(keys)
+            writeOutgoing()
+        } else if let result = handshake?.finish(revealMessage: message) {
+            session = result.session
+            if result.peerKey == KeyStore.pairedKey || (isPairing && confirmPairing(code: result.code)) {
+                KeyStore.pairedKey = result.peerKey
+                isPaired = true
+                isPairing = false
+                isStreaming = true
+                speaker.streamDidStart()
+                status = "Watch is talking"
+            } else {
+                reject(isPairing ? "Pairing cancelled." : "An unpaired Watch tried to connect. Choose Pair Watch… to pair it.")
+                isPairing = false
+            }
+        } else {
+            reject("The Watch's handshake failed.")
+        }
+    }
+
+    /// Asks the user to compare codes. Blocks the menu bar app while it waits, which is fine during pairing.
+    private func confirmPairing(code: String) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "Pair this Watch?"
+        alert.informativeText = "Pair only if your Watch shows \(code)."
+        alert.addButton(withTitle: "Pair")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    func startPairing() {
+        isPairing = true
+        status = "Pairing: tap the mic on your Watch."
+    }
+
+    func forgetWatch() {
+        KeyStore.pairedKey = nil
+        isPaired = false
+        closeChannel()
+        updateIdleStatus()
+    }
+
+    private func reject(_ reason: String) {
+        closeChannel()
+        status = reason
+    }
+
+    private func writeOutgoing() {
+        guard let output = channel?.outputStream, output.hasSpaceAvailable, !outgoing.isEmpty else { return }
+        let written = outgoing.withUnsafeBufferPointer { output.write($0.baseAddress!, maxLength: $0.count) }
+        if written > 0 { outgoing.removeFirst(written) }
+    }
+
     private func closeChannel() {
-        guard let input = channel?.inputStream else { return }
-        input.delegate = nil
-        input.close()
-        input.remove(from: .main, forMode: .default)
-        channel = nil
+        guard let channel else { return }
+        for stream in [channel.inputStream, channel.outputStream] as [Stream] {
+            stream.delegate = nil
+            stream.close()
+            stream.remove(from: .main, forMode: .default)
+        }
+        self.channel = nil
+        handshake = nil
+        session = nil
         isStreaming = false
     }
 
     private func updateIdleStatus() {
-        status = speaker.micName.map { "Waiting for Watch. Pick “\($0)” as your mic." }
-            ?? "No virtual mic. Run Driver/install.sh"
+        guard let micName = speaker.micName else {
+            status = "No virtual mic. Run Driver/install.sh"
+            return
+        }
+        status = isPaired ? "Waiting for Watch. Pick “\(micName)” as your mic." : "No Watch paired. Choose Pair Watch…"
     }
 }
 

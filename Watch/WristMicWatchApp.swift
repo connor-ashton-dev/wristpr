@@ -19,6 +19,10 @@ struct WristMicWatchApp: App {
                 Text(mic.status)
                     .font(.footnote)
                     .multilineTextAlignment(.center)
+                if let code = mic.pairingCode {
+                    Text(code).font(.title3.monospacedDigit())
+                    Button("Matches Mac", action: mic.confirmPairing)
+                }
             }
         }
     }
@@ -27,17 +31,22 @@ struct WristMicWatchApp: App {
 /// Records the mic, compresses it, and streams it to the Mac over a Bluetooth LE L2CAP channel.
 ///
 /// Recording starts the moment you tap, before the Mac is found, so the first words aren't lost:
-/// audio waits in `pending` until the channel opens. Everything shuts off when you tap stop.
+/// audio waits in `waiting` until a trusted, encrypted session is up (see `SecureChannel`).
+/// Everything shuts off when you tap stop.
 final class WatchMic: NSObject, ObservableObject, CBCentralManagerDelegate, CBPeripheralDelegate, StreamDelegate {
     @Published var isOn = false
     @Published var status = "Tap to talk"
+    /// Shown while pairing with a new Mac, to compare with the code on the Mac.
+    @Published var pairingCode: String?
 
     private let serviceUUID = CBUUID(string: WristMicProtocol.serviceUUID)
     private let psmUUID = CBUUID(string: WristMicProtocol.psmCharacteristicUUID)
     /// 20 ms of audio per frame: small enough to add little delay, big enough to keep the radio idle between sends.
     private let blockSamples = 320
-    /// About 3 seconds of compressed audio. Past that, new frames are dropped until the Mac catches up.
-    private let maxPendingBytes = 24_000
+    /// About 3 seconds of audio. Past that, new blocks are dropped until the Mac catches up.
+    private let maxWaitingBlocks = 150
+    /// Sealed audio is only queued for the channel up to this many bytes; the rest waits unsealed.
+    private let maxPendingBytes = 4_000
 
     private var central: CBCentralManager?
     private var peripheral: CBPeripheral?
@@ -48,7 +57,18 @@ final class WatchMic: NSObject, ObservableObject, CBCentralManagerDelegate, CBPe
     private var encoder = IMAADPCMEncoder()
     private var gate = SilenceGate()
     private var unsent: [Int16] = []
+    /// Encoded audio blocks not yet sealed. They survive a reconnect, because nothing has been sent.
+    private var waiting: [[UInt8]] = []
+    /// Bytes ready for the channel: handshake messages and sealed audio.
     private var pending: [UInt8] = []
+
+    private let identity = KeyStore.identity()
+    private var handshake: WatchHandshake?
+    private var session: SecureSession?
+    /// The Mac's key from the current handshake, pinned once the user confirms the code.
+    private var macKey: Data?
+    private var trusted = false
+    private var reader = FrameReader()
 
     func toggle() {
         isOn ? stop() : start()
@@ -59,6 +79,7 @@ final class WatchMic: NSObject, ObservableObject, CBCentralManagerDelegate, CBPe
         encoder = IMAADPCMEncoder()
         gate = SilenceGate()
         unsent = []
+        waiting = []
         pending = []
         do {
             try startRecording()
@@ -126,16 +147,18 @@ final class WatchMic: NSObject, ObservableObject, CBCentralManagerDelegate, CBPe
             let block = Array(unsent.prefix(blockSamples))
             unsent.removeFirst(blockSamples)
             // Encode every block so the coder state stays continuous, even when the gate skips sending it.
-            let frame = Frame.wrap(encoder.encodeBlock(block))
-            for toSend in gate.frames(for: block, encoded: frame) {
-                // Drop whole new frames rather than old bytes, because the front frame may be half sent.
-                if pending.count + toSend.count <= maxPendingBytes { pending += toSend }
+            for toSend in gate.frames(for: block, encoded: encoder.encodeBlock(block)) where waiting.count < maxWaitingBlocks {
+                waiting.append(toSend)
             }
         }
         flush()
     }
 
+    /// Seals waiting audio once the session is trusted, then writes what the channel will take.
     private func flush() {
+        while trusted, session != nil, !waiting.isEmpty, pending.count < maxPendingBytes {
+            pending += Frame.wrap(session!.seal(waiting.removeFirst()))
+        }
         guard let output = channel?.outputStream, output.hasSpaceAvailable, !pending.isEmpty else { return }
         let written = pending.withUnsafeBufferPointer { output.write($0.baseAddress!, maxLength: $0.count) }
         if written > 0 { pending.removeFirst(written) }
@@ -196,16 +219,24 @@ final class WatchMic: NSObject, ObservableObject, CBCentralManagerDelegate, CBPe
         guard isOn, let channel else { return reconnect() }
         connectTimeout?.cancel()
         self.channel = channel
-        channel.outputStream.delegate = self
-        channel.outputStream.schedule(in: .main, forMode: .default)
-        channel.outputStream.open()
-        status = "Live"
+        for stream in [channel.outputStream, channel.inputStream] as [Stream] {
+            stream.delegate = self
+            stream.schedule(in: .main, forMode: .default)
+            stream.open()
+        }
+        let handshake = WatchHandshake(identity: identity)
+        self.handshake = handshake
+        pending = Frame.wrap(handshake.commitMessage)
+        status = "Securing…"
+        flush()
     }
 
     func stream(_ aStream: Stream, handle eventCode: Stream.Event) {
         switch eventCode {
         case .hasSpaceAvailable:
             flush()
+        case .hasBytesAvailable:
+            readFromMac()
         case .errorOccurred, .endEncountered:
             reconnect()
         default:
@@ -213,21 +244,63 @@ final class WatchMic: NSObject, ObservableObject, CBCentralManagerDelegate, CBPe
         }
     }
 
-    /// Starts over after any failure while still recording. The backlog is dropped because the old
-    /// channel may have received half of its first frame.
+    // MARK: Encryption
+
+    /// The Mac only ever sends one message: its keys, answering our commit.
+    private func readFromMac() {
+        guard let input = channel?.inputStream else { return }
+        var bytes = [UInt8](repeating: 0, count: 256)
+        while input.hasBytesAvailable {
+            let count = input.read(&bytes, maxLength: bytes.count)
+            guard count > 0 else { break }
+            for message in reader.append(Array(bytes[..<count])) {
+                guard session == nil, let handshake, let result = handshake.finish(keysMessage: message) else { return reconnect() }
+                pending += Frame.wrap(handshake.revealMessage)
+                session = result.session
+                macKey = result.peerKey
+                if result.peerKey == KeyStore.pairedKey {
+                    trusted = true
+                    status = "Live"
+                } else {
+                    pairingCode = result.code
+                    status = "New Mac. Check its code:"
+                }
+                flush()
+            }
+        }
+    }
+
+    /// Called when the user confirms that the code matches the Mac's.
+    func confirmPairing() {
+        KeyStore.pairedKey = macKey
+        pairingCode = nil
+        trusted = true
+        status = "Live"
+        flush()
+    }
+
+    /// Starts over after any failure while still recording. Sealed bytes are dropped because the old
+    /// channel may have received half a frame; unsealed audio in `waiting` carries over.
     private func reconnect() {
         disconnect()
         guard isOn, let central else { return }
-        pending = []
         status = "Reconnecting…"
         central.scanForPeripherals(withServices: [serviceUUID])
     }
 
-    /// Stops scanning and drops the current connection. Clearing the delegate stops its late callbacks from reaching us.
+    /// Stops scanning and drops the current connection and its session. Clearing the delegate stops
+    /// the peripheral's late callbacks from reaching us. Unsealed audio in `waiting` is kept.
     private func disconnect() {
         central?.stopScan()
         connectTimeout?.cancel()
         closeChannel()
+        pending = []
+        handshake = nil
+        session = nil
+        macKey = nil
+        trusted = false
+        pairingCode = nil
+        reader = FrameReader()
         if let peripheral {
             peripheral.delegate = nil
             central?.cancelPeripheralConnection(peripheral)
@@ -236,10 +309,12 @@ final class WatchMic: NSObject, ObservableObject, CBCentralManagerDelegate, CBPe
     }
 
     private func closeChannel() {
-        guard let output = channel?.outputStream else { return }
-        output.delegate = nil
-        output.close()
-        output.remove(from: .main, forMode: .default)
-        channel = nil
+        guard let channel else { return }
+        for stream in [channel.outputStream, channel.inputStream] as [Stream] {
+            stream.delegate = nil
+            stream.close()
+            stream.remove(from: .main, forMode: .default)
+        }
+        self.channel = nil
     }
 }

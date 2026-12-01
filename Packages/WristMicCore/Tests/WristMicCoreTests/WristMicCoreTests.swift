@@ -3,6 +3,57 @@ import XCTest
 @testable import WristMicCore
 
 final class WristMicCoreTests: XCTestCase {
+    /// Runs a full handshake between a Watch and a Mac, optionally through `tamper`, which can rewrite the Mac's keys message.
+    private func handshake(watch: IdentityKey, mac: IdentityKey, tamper: ([UInt8]) -> [UInt8] = { $0 }) -> (HandshakeResult, HandshakeResult)? {
+        let watchSide = WatchHandshake(identity: watch)
+        var macSide = MacHandshake(identity: mac)
+        guard let keys = macSide.keysMessage(answering: watchSide.commitMessage),
+              let watchResult = watchSide.finish(keysMessage: tamper(keys)),
+              let macResult = macSide.finish(revealMessage: watchSide.revealMessage)
+        else { return nil }
+        return (watchResult, macResult)
+    }
+
+    func testHandshakeAgreesAndAuthenticatesBothSides() throws {
+        let watch = IdentityKey(), mac = IdentityKey()
+        let (watchResult, macResult) = try XCTUnwrap(handshake(watch: watch, mac: mac))
+        XCTAssertEqual(watchResult.code, macResult.code)
+        XCTAssertEqual(watchResult.code.count, 6)
+        XCTAssertEqual(watchResult.peerKey, mac.publicKey.rawRepresentation)
+        XCTAssertEqual(macResult.peerKey, watch.publicKey.rawRepresentation)
+
+        var watchSession = watchResult.session, macSession = macResult.session
+        let first = watchSession.seal([1, 2, 3]), second = watchSession.seal([4, 5])
+        XCTAssertEqual(macSession.open(first), [1, 2, 3])
+        XCTAssertEqual(macSession.open(second), [4, 5])
+        // A replayed frame fails, because the counter has moved on.
+        XCTAssertNil(macSession.open(second))
+    }
+
+    func testTamperedAudioFails() throws {
+        var (watchResult, macResult) = try XCTUnwrap(handshake(watch: IdentityKey(), mac: IdentityKey()))
+        var frame = watchResult.session.seal([9, 9, 9])
+        frame[2] ^= 1
+        XCTAssertNil(macResult.session.open(frame))
+    }
+
+    func testManInTheMiddleShowsDifferentCodes() throws {
+        // An attacker swaps in their own keys; it can't know the Mac's private keys, so the codes differ.
+        let attacker = MacHandshake(identity: IdentityKey())
+        var attackerCopy = attacker
+        let (watchResult, macResult) = try XCTUnwrap(handshake(watch: IdentityKey(), mac: IdentityKey()) { _ in
+            attackerCopy.keysMessage(answering: WatchHandshake(identity: IdentityKey()).commitMessage)!
+        })
+        XCTAssertNotEqual(watchResult.code, macResult.code)
+        XCTAssertNotEqual(watchResult.peerKey, macResult.peerKey)
+    }
+
+    func testRevealMustMatchCommit() {
+        var mac = MacHandshake(identity: IdentityKey())
+        _ = mac.keysMessage(answering: WatchHandshake(identity: IdentityKey()).commitMessage)
+        XCTAssertNil(mac.finish(revealMessage: WatchHandshake(identity: IdentityKey()).revealMessage))
+    }
+
     func testSilenceGateSkipsPausesButKeepsWordEdges() {
         var gate = SilenceGate(threshold: 60, hangover: 2, leadIn: 2)
         let quiet = [Int16](repeating: 10, count: 320)
