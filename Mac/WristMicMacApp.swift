@@ -138,6 +138,8 @@ final class VirtualMicSpeaker {
     private let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: WristMicProtocol.sampleRate, channels: 1, interleaved: false)!
     /// More queued audio than this is lag, not speech worth keeping.
     private let maxBacklogSamples = Int(WristMicProtocol.sampleRate * 0.3)
+    /// Hard cap even while catching up. The Watch saves about 3 s at most, so only a misbehaving sender reaches this.
+    private let maxCatchUpSamples = Int(WristMicProtocol.sampleRate * 4)
     /// Samples scheduled but not yet played. Only touched on the main thread.
     private var queuedSamples = 0
     /// Bumped on each reset, so callbacks for dropped buffers don't change the new count.
@@ -164,7 +166,8 @@ final class VirtualMicSpeaker {
     func play(_ samples: [Int16]) {
         guard engine.isRunning, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)) else { return }
         // A backlog from a Bluetooth hiccup would delay every later word, so drop it and jump to live.
-        if queuedSamples > maxBacklogSamples, !catchingUp {
+        if queuedSamples > (catchingUp ? maxCatchUpSamples : maxBacklogSamples) {
+            catchingUp = false
             resetQueue()
         }
         buffer.frameLength = buffer.frameCapacity
