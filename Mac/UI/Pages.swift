@@ -40,7 +40,6 @@ struct OverviewPage: View {
                 SectionLabel(text: "Getting started")
                 Step(done: receiver.micName != nil, title: "Install the Wristpr mic") { page = .microphone }
                 Step(done: receiver.isPaired, title: "Pair your Watch") { page = .watch }
-                Step(done: false, title: "Pick “\(receiver.micName ?? "Wristpr")” as the mic in Dictation, Hex or any app", action: nil)
             }
         }
     }
@@ -201,10 +200,10 @@ struct MicrophonePage: View {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Wristpr virtual mic").font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.text)
-                    Text(installed
-                         ? "Pick “Wristpr” as the microphone in Dictation, Hex, Zoom or any other app."
-                         : "Installing asks for your password once, then restarts macOS audio for a moment.")
-                        .font(.system(size: 13)).foregroundStyle(Theme.muted)
+                    if !installed {
+                        Text("Installing asks for your password once, then restarts macOS audio for a moment.")
+                            .font(.system(size: 13)).foregroundStyle(Theme.muted)
+                    }
                 }
                 Spacer()
                 Pill(text: installed ? "Installed" : "Not installed", color: installed ? Theme.green : Theme.amber)
