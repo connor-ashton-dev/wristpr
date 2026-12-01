@@ -14,7 +14,7 @@ enum VirtualMicInstaller {
             return "This build of the app doesn't include the driver."
         }
         guard bundleIsUntampered() else {
-            return "Wrist Mic's files have changed since it was signed. Reinstall the app, then try again."
+            return "Wristpr's files have changed since it was signed. Reinstall the app, then try again."
         }
         let command = [
             "rm -rf \(quoted(installedURL.path))",

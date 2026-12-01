@@ -54,7 +54,7 @@ struct ContentView: View {
                     .foregroundStyle(.white)
                     .frame(width: 22, height: 22)
                     .background(Theme.accent, in: RoundedRectangle(cornerRadius: 6))
-                Text("Wrist Mic").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text)
+                Text("Wristpr").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text)
             }
             .padding(.horizontal, 8)
             .padding(.bottom, 16)

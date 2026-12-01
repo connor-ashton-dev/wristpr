@@ -1,4 +1,4 @@
-# Wrist Mic
+# Wristpr
 
 Use your Apple Watch as a microphone for your Mac: for Dictation, or any dictation app.
 
@@ -53,7 +53,7 @@ Known issues:
 
 ## Security
 
-Bluetooth pairing isn't available between a Watch app and a Mac, so Wrist Mic encrypts the audio itself with CryptoKit (`Packages/WristMicCore/Sources/WristMicCore/SecureChannel.swift`). Each connection runs a commit-then-reveal handshake mixing four X25519 key agreements, so sessions are forward secret and both sides prove their long-term keys. The first time, both screens show a 6-digit code; matching codes rule out anyone in the middle. Audio frames are sealed with ChaCha20-Poly1305 under a counter, so tampered, replayed or reordered frames are rejected. The Mac only accepts audio from the paired Watch. This design hasn't had an outside review.
+Bluetooth pairing isn't available between a Watch app and a Mac, so Wristpr encrypts the audio itself with CryptoKit (`Packages/WristMicCore/Sources/WristMicCore/SecureChannel.swift`). Each connection runs a commit-then-reveal handshake mixing four X25519 key agreements, so sessions are forward secret and both sides prove their long-term keys. The first time, both screens show a 6-digit code; matching codes rule out anyone in the middle. Audio frames are sealed with ChaCha20-Poly1305 under a counter, so tampered, replayed or reordered frames are rejected. The Mac only accepts audio from the paired Watch. This design hasn't had an outside review.
 
 ## Troubleshooting setup
 

@@ -6,7 +6,7 @@ struct WristMicMacApp: App {
 
     var body: some Scene {
         // A single window; closing it keeps the app running, so audio keeps flowing. The Dock icon reopens it.
-        Window("Wrist Mic", id: "main") {
+        Window("Wristpr", id: "main") {
             ContentView()
                 .environmentObject(receiver)
                 .frame(width: 820, height: 560)

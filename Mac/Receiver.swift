@@ -104,7 +104,7 @@ final class Receiver: NSObject, ObservableObject, CBPeripheralManagerDelegate, S
     func peripheralManagerDidUpdateState(_ peripheral: CBPeripheralManager) {
         guard peripheral.state == .poweredOn else {
             bluetoothReady = false
-            set(.problem, "Bluetooth is off, or Wrist Mic isn't allowed to use it.")
+            set(.problem, "Bluetooth is off, or Wristpr isn't allowed to use it.")
             return
         }
         peripheral.publishL2CAPChannel(withEncryption: false)
@@ -133,7 +133,7 @@ final class Receiver: NSObject, ObservableObject, CBPeripheralManagerDelegate, S
         }
         peripheral.startAdvertising([
             CBAdvertisementDataServiceUUIDsKey: [service.uuid],
-            CBAdvertisementDataLocalNameKey: "Wrist Mic",
+            CBAdvertisementDataLocalNameKey: "Wristpr",
         ])
         bluetoothReady = true
         updateIdleState()

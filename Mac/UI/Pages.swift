@@ -137,7 +137,7 @@ struct WatchPage: View {
                     ProgressView().controlSize(.small)
                     Text("Waiting for your Watch").font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.text)
                 }
-                Text("Open Wrist Mic on your Watch and tap the mic. Both screens will show a 6-digit code.")
+                Text("Open Wristpr on your Watch and tap the mic. Both screens will show a 6-digit code.")
                     .font(.system(size: 13)).foregroundStyle(Theme.muted)
                 Button("Cancel", action: receiver.cancelPairing).buttonStyle(SecondaryButtonStyle())
             }
@@ -259,13 +259,13 @@ struct GeneralPage: View {
     @State private var loginError: String?
 
     var body: some View {
-        PageHeader(title: "General", subtitle: "How Wrist Mic runs on this Mac.")
+        PageHeader(title: "General", subtitle: "How Wristpr runs on this Mac.")
 
         Card {
             Toggle(isOn: $openAtLogin) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Open at login").font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text)
-                    Text("Keep Wrist Mic ready so your Watch connects as soon as you tap.")
+                    Text("Keep Wristpr ready so your Watch connects as soon as you tap.")
                         .font(.system(size: 12)).foregroundStyle(Theme.muted)
                 }
             }

@@ -81,7 +81,7 @@ final class VirtualMicSpeaker {
             node.play()
             micName = name
         } catch {
-            NSLog("Wrist Mic: audio engine failed to start: \(error)")
+            NSLog("Wristpr: audio engine failed to start: \(error)")
         }
     }
 
