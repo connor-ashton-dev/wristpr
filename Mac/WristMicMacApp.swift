@@ -71,6 +71,10 @@ final class Receiver: NSObject, ObservableObject, CBPeripheralManagerDelegate, S
 
     func peripheralManager(_ peripheral: CBPeripheralManager, didOpen channel: CBL2CAPChannel?, error: Error?) {
         guard let channel else { return }
+        // Low latency (the usual default) wakes the Watch's radio more often than an 8 KB/s stream needs.
+        if let central = channel.peer as? CBCentral {
+            peripheral.setDesiredConnectionLatency(.medium, for: central)
+        }
         closeChannel()
         self.channel = channel
         reader = FrameReader()

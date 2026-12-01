@@ -44,6 +44,7 @@ final class WatchMic: NSObject, ObservableObject, CBCentralManagerDelegate, CBPe
     private var channel: CBL2CAPChannel?
     private let engine = AVAudioEngine()
     private var encoder = IMAADPCMEncoder()
+    private var gate = SilenceGate()
     private var unsent: [Int16] = []
     private var pending: [UInt8] = []
 
@@ -54,6 +55,7 @@ final class WatchMic: NSObject, ObservableObject, CBCentralManagerDelegate, CBPe
     private func start() {
         isOn = true
         encoder = IMAADPCMEncoder()
+        gate = SilenceGate()
         unsent = []
         pending = []
         do {
@@ -122,10 +124,14 @@ final class WatchMic: NSObject, ObservableObject, CBCentralManagerDelegate, CBPe
         guard isOn else { return }
         unsent += samples
         while unsent.count >= blockSamples {
-            let frame = Frame.wrap(encoder.encodeBlock(Array(unsent.prefix(blockSamples))))
+            let block = Array(unsent.prefix(blockSamples))
             unsent.removeFirst(blockSamples)
-            // Drop whole new frames rather than old bytes, because the front frame may be half sent.
-            if pending.count + frame.count <= maxPendingBytes { pending += frame }
+            // Encode every block so the coder state stays continuous, even when the gate skips sending it.
+            let frame = Frame.wrap(encoder.encodeBlock(block))
+            for frame in gate.frames(for: block, encoded: frame) {
+                // Drop whole new frames rather than old bytes, because the front frame may be half sent.
+                if pending.count + frame.count <= maxPendingBytes { pending += frame }
+            }
         }
         flush()
     }

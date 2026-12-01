@@ -3,6 +3,23 @@ import XCTest
 @testable import WristMicCore
 
 final class WristMicCoreTests: XCTestCase {
+    func testSilenceGateSkipsPausesButKeepsWordEdges() {
+        var gate = SilenceGate(threshold: 60, hangover: 2)
+        let quiet = [Int16](repeating: 10, count: 320)
+        let loud = [Int16](repeating: 1_000, count: 320)
+
+        XCTAssertEqual(gate.frames(for: loud, encoded: [1]), [[1]])
+        // Two quiet frames after speech still go out, so word endings aren't clipped.
+        XCTAssertEqual(gate.frames(for: quiet, encoded: [2]), [[2]])
+        XCTAssertEqual(gate.frames(for: quiet, encoded: [3]), [[3]])
+        // Past the hangover, quiet frames are held back.
+        XCTAssertEqual(gate.frames(for: quiet, encoded: [4]), [])
+        XCTAssertEqual(gate.frames(for: quiet, encoded: [5]), [])
+        // When speech starts again, the frame just before it goes out first.
+        XCTAssertEqual(gate.frames(for: loud, encoded: [6]), [[5], [6]])
+        XCTAssertEqual(gate.frames(for: loud, encoded: [7]), [[7]])
+    }
+
     func testEncodesFirstSamplesLikeTheIMAReference() {
         // Worked by hand from the IMA ADPCM algorithm, starting from predictor 0, index 0:
         // 100 -> code 7, predictor 11, index 8; -100 -> code 15, predictor -19, index 16.
