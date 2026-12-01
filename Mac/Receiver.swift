@@ -80,9 +80,10 @@ final class Receiver: NSObject, ObservableObject, CBPeripheralManagerDelegate, S
         }
     }
 
-    /// The user confirmed the Watch shows the same code.
-    func confirmPairing() {
-        guard let pendingWatchKey else { return }
+    /// The user confirmed the Watch shows `code`. Checking the code they saw, not whatever is pending now,
+    /// stops another Watch from swapping in a different key just before the click.
+    func confirmPairing(code: String) {
+        guard let pendingWatchKey, code == pairingCode else { return }
         KeyStore.pairedKey = pendingWatchKey
         self.pendingWatchKey = nil
         pairingCode = nil
@@ -140,6 +141,12 @@ final class Receiver: NSObject, ObservableObject, CBPeripheralManagerDelegate, S
 
     func peripheralManager(_ peripheral: CBPeripheralManager, didOpen channel: CBL2CAPChannel?, error: Error?) {
         guard let channel else { return }
+        // Don't let a newcomer knock out a pairing whose code is on screen.
+        guard pairingCode == nil else {
+            channel.inputStream.close()
+            channel.outputStream.close()
+            return
+        }
         // Low latency (the usual default) wakes the Watch's radio more often than an 8 KB/s stream needs.
         if let central = channel.peer as? CBCentral {
             peripheral.setDesiredConnectionLatency(.medium, for: central)
@@ -195,6 +202,8 @@ final class Receiver: NSObject, ObservableObject, CBPeripheralManagerDelegate, S
             if result.peerKey == KeyStore.pairedKey {
                 goLive()
             } else if isPairing {
+                // One attempt per Pair Watch: any other Watch is rejected while this code is on screen.
+                isPairing = false
                 pendingWatchKey = result.peerKey
                 pairingCode = result.code
                 set(.pairing, "Check that your Watch shows the same code.")

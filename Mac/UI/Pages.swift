@@ -128,7 +128,7 @@ struct WatchPage: View {
                 Text("Does your Watch show the same code? Pair only if it does. A different code means someone may be in the middle.")
                     .font(.system(size: 13)).foregroundStyle(Theme.muted)
                 HStack {
-                    Button("Codes match", action: receiver.confirmPairing).buttonStyle(PrimaryButtonStyle())
+                    Button("Codes match") { receiver.confirmPairing(code: code) }.buttonStyle(PrimaryButtonStyle())
                     Button("Cancel", action: receiver.cancelPairing).buttonStyle(SecondaryButtonStyle())
                 }
             }
