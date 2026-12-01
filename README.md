@@ -2,15 +2,16 @@
 
 Use your Apple Watch as a microphone for your Mac: for Dictation, or any dictation app.
 
-The Watch records your voice, compresses it, and streams it to the Mac over Bluetooth LE. A menu bar app on the Mac plays it into [BlackHole](https://github.com/ExistentialAudio/BlackHole), a virtual audio device, so any app that can pick a microphone hears your Watch.
+The Watch records your voice, compresses it, and streams it to the Mac over Bluetooth LE. A menu bar app on the Mac plays it into a virtual microphone called **Wristpr**, so any app that can pick a microphone hears your Watch.
 
 You need a paid Apple Developer account to install the Watch app on your own Watch.
 
 ## Setup
 
-1. On the Mac, install the tools and the virtual mic:
+1. On the Mac, install XcodeGen and the Wristpr virtual mic (asks for your password):
    ```bash
-   brew install xcodegen blackhole-2ch
+   brew install xcodegen
+   ./Driver/install.sh
    ```
 2. Set your signing team and a bundle ID prefix you own:
    ```bash
@@ -23,7 +24,7 @@ You need a paid Apple Developer account to install the Watch app on your own Wat
    ```
 4. Run **WristMicMac** on the Mac. A mic icon appears in the menu bar. Allow Bluetooth when asked.
 5. Run **WristMicWatch** on your Watch. Allow the microphone and Bluetooth when asked.
-6. In **System Settings → Keyboard → Dictation**, set the microphone source to **BlackHole 2ch**. For another dictation app, choose **BlackHole 2ch** as its microphone.
+6. In **System Settings → Keyboard → Dictation**, set the microphone source to **Wristpr**. For another dictation app, choose **Wristpr** as its microphone.
 
 ## Use
 
@@ -34,6 +35,7 @@ Tap the mic on the Watch, start Dictation on the Mac, and talk. Tap stop when yo
 - `Packages/WristMicCore`: the audio compression (IMA ADPCM), framing and silence detection the Watch and Mac share. Run `swift test` there.
 - `Watch/`: the watch-only app.
 - `Mac/`: the menu bar receiver.
+- `Driver/`: builds the Wristpr virtual mic from [BlackHole](https://github.com/ExistentialAudio/BlackHole), included as a git submodule.
 
 ## Contributing
 
@@ -41,11 +43,11 @@ Issues and pull requests are welcome. CI runs the package tests and builds both 
 
 ## Status
 
-Works on an Apple Watch Series 10 (watchOS 26.6) with a Mac. It keeps recording with your wrist down and from the clock face. Any app that can use BlackHole as a mic works, not just Dictation.
+Works on an Apple Watch Series 10 (watchOS 26.6) with a Mac. It keeps recording with your wrist down and from the clock face. Any app that lets you pick a microphone works, not just Dictation. On a 37-minute test with it Live, the Watch used about 6–7% battery an hour.
 
 Known issues:
 
-- Untested past short sessions: watchOS may still stop a long background session, and battery drain isn't measured yet.
+- Untested past about 40 minutes: watchOS may still stop a long background session.
 - If the Mac app says "No resources available for L2CAP", restart Bluetooth (`sudo pkill bluetoothd`) and reopen the app.
 - The Bluetooth channel is unencrypted, so anyone nearby with the right tools could listen in.
 
@@ -55,4 +57,4 @@ Known issues:
 
 ## License
 
-MIT. BlackHole is a separate project under its own license and isn't included here.
+MIT, except the Wristpr virtual mic. It is built from BlackHole, which is GPL-3.0 and is pulled in as a git submodule, not copied into this repo. Copyright for BlackHole belongs to Existential Audio Inc.

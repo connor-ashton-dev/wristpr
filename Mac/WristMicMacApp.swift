@@ -116,7 +116,7 @@ final class Receiver: NSObject, ObservableObject, CBPeripheralManagerDelegate, S
 
     private func updateIdleStatus() {
         status = speaker.deviceName.map { "Waiting for Watch → \($0)" }
-            ?? "BlackHole not found. Run: brew install blackhole-2ch"
+            ?? "No virtual mic. Run Driver/install.sh"
     }
 }
 
@@ -129,7 +129,9 @@ final class VirtualMicSpeaker {
     private let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: WristMicProtocol.sampleRate, channels: 1, interleaved: false)!
 
     init() {
-        guard let (device, name) = Self.outputDevice(containing: "BlackHole"), let unit = engine.outputNode.audioUnit else {
+        guard let (device, name) = Self.device(uid: "Wristpr_2_UID", name: "Wristpr") ?? Self.outputDevice(containing: "BlackHole"),
+              let unit = engine.outputNode.audioUnit
+        else {
             deviceName = nil
             return
         }
@@ -173,6 +175,18 @@ final class VirtualMicSpeaker {
                 self.queuedSamples -= samples.count
             }
         }
+    }
+
+    /// Finds a device by UID. The Wristpr driver's output is hidden, so it isn't in the device list.
+    private static func device(uid: String, name: String) -> (AudioDeviceID, String)? {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyTranslateUIDToDevice, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var uid = uid as CFString
+        var device = AudioDeviceID(kAudioObjectUnknown)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        let status = withUnsafePointer(to: &uid) {
+            AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, UInt32(MemoryLayout<CFString>.size), $0, &size, &device)
+        }
+        return status == noErr && device != kAudioObjectUnknown ? (device, name) : nil
     }
 
     private static func outputDevice(containing fragment: String) -> (AudioDeviceID, String)? {
