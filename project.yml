@@ -9,6 +9,7 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: 
 packages:
   WristMicCore:
     path: Packages/WristMicCore
@@ -40,6 +41,7 @@ targets:
         CFBundleDisplayName: Wrist Mic
         WKApplication: true
         WKWatchOnly: true
+        ITSAppUsesNonExemptEncryption: false
         UIBackgroundModes: [audio, bluetooth-central]
         NSMicrophoneUsageDescription: Wrist Mic sends your voice to your Mac for dictation.
         NSBluetoothAlwaysUsageDescription: Wrist Mic sends your voice to your Mac over Bluetooth.

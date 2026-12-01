@@ -89,7 +89,6 @@ final class WatchMic: NSObject, ObservableObject, CBCentralManagerDelegate, CBPe
     private func startRecording() throws {
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(.record, mode: .default)
-        try? session.setPreferredSampleRate(WristMicProtocol.sampleRate)
         try session.setActive(true)
 
         let input = engine.inputNode
@@ -154,6 +153,11 @@ final class WatchMic: NSObject, ObservableObject, CBCentralManagerDelegate, CBPe
         peripheral.delegate = self
         central.connect(peripheral)
         status = "Connecting…"
+        // CoreBluetooth never times out a connect, so start over if the channel isn't up in 10 s.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
+            guard let self, self.peripheral === peripheral, self.channel == nil else { return }
+            self.reconnect()
+        }
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {

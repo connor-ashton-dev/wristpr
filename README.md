@@ -31,10 +31,17 @@ Tap the mic on the Watch, start Dictation on the Mac, and talk. Tap stop when yo
 
 ## Status
 
-Early and untested on real hardware. Open questions:
+Works on an Apple Watch Series 10 (watchOS 26.6) with a Mac. It keeps recording with your wrist down and from the clock face. Any app that can use BlackHole as a mic works, not just Dictation.
 
-- Whether watchOS keeps recording after you lower your wrist. If not, the fallback is to run the stream as a CallKit VoIP call.
+Known issues:
+
+- Untested past short sessions: watchOS may still stop a long background session, and battery drain isn't measured yet.
+- If the Mac app says "No resources available for L2CAP", restart Bluetooth (`sudo pkill bluetoothd`) and reopen the app.
 - The Bluetooth channel is unencrypted, so anyone nearby with the right tools could listen in.
+
+## Troubleshooting setup
+
+- **The Watch never shows up in Xcode, or Developer Mode is missing on the Watch:** office and public Wi‑Fi often stop devices from seeing each other. Put the Mac on your iPhone's Personal Hotspot, with the iPhone plugged in. Then open Xcode's Devices window (**Product → Destination → Manage Devices…**). Once the Watch appears, the Developer Mode switch shows up on the Watch.
 
 ## License
 

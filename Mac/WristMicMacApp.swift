@@ -143,12 +143,32 @@ final class VirtualMicSpeaker {
         }
     }
 
+    /// Samples scheduled but not yet played. Only touched on the main thread.
+    private var queuedSamples = 0
+    /// Bumped on each reset, so callbacks for dropped buffers don't change the new count.
+    private var generation = 0
+
     func play(_ samples: [Int16]) {
         guard engine.isRunning, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)) else { return }
+        // A backlog (from connecting, or a Bluetooth hiccup) would delay every later word, so drop it and jump to live.
+        if queuedSamples > Int(WristMicProtocol.sampleRate * 0.3) {
+            node.stop()
+            node.play()
+            queuedSamples = 0
+            generation += 1
+        }
         buffer.frameLength = buffer.frameCapacity
         let channel = buffer.floatChannelData![0]
-        for (i, sample) in samples.enumerated() { channel[i] = Float(sample) / 32768 }
-        node.scheduleBuffer(buffer)
+        // The wrist mic sits far from your mouth, so boost it; tanh rounds off peaks instead of clipping.
+        for (i, sample) in samples.enumerated() { channel[i] = tanh(4 * Float(sample) / 32768) }
+        queuedSamples += samples.count
+        let scheduledIn = generation
+        node.scheduleBuffer(buffer) { [weak self] in
+            DispatchQueue.main.async {
+                guard let self, self.generation == scheduledIn else { return }
+                self.queuedSamples -= samples.count
+            }
+        }
     }
 
     private static func outputDevice(containing fragment: String) -> (AudioDeviceID, String)? {
