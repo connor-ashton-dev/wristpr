@@ -48,6 +48,12 @@ final class WristMicCoreTests: XCTestCase {
         XCTAssertNotEqual(watchResult.peerKey, macResult.peerKey)
     }
 
+    func testOnlyOneCommitIsAnswered() {
+        var mac = MacHandshake(identity: IdentityKey())
+        XCTAssertNotNil(mac.keysMessage(answering: WatchHandshake(identity: IdentityKey()).commitMessage))
+        XCTAssertNil(mac.keysMessage(answering: WatchHandshake(identity: IdentityKey()).commitMessage))
+    }
+
     func testRevealMustMatchCommit() {
         var mac = MacHandshake(identity: IdentityKey())
         _ = mac.keysMessage(answering: WatchHandshake(identity: IdentityKey()).commitMessage)

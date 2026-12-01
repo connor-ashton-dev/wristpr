@@ -60,9 +60,11 @@ public struct MacHandshake {
         self.identity = identity
     }
 
-    /// Reads message 1 and returns message 2, or nil if message 1 is malformed.
+    /// Reads message 1 and returns message 2, or nil if message 1 is malformed or a commit was already
+    /// answered. Answering a second commit would let an attacker who has seen our keys re-commit until
+    /// the pairing codes match.
     public mutating func keysMessage(answering commit: [UInt8]) -> [UInt8]? {
-        guard commit.count == 33, commit.first == SecureMessage.commit.rawValue else { return nil }
+        guard sentKeysMessage.isEmpty, commit.count == 33, commit.first == SecureMessage.commit.rawValue else { return nil }
         commitMessage = commit
         sentKeysMessage = [SecureMessage.keys.rawValue] + Array(ephemeral.publicKey.rawRepresentation + identity.publicKey.rawRepresentation)
         return sentKeysMessage
